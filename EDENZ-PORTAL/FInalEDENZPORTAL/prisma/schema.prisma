@@ -1,0 +1,206 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AuditAction {
+  STAFF_LOGIN
+  STUDENT_REGISTERED
+  STAFF_REGISTERED_STUDENT
+
+  PROFILE_UPDATED
+  PROFILE_STATUS_CHANGED
+
+  STUDY_APP_REQUESTED
+  STUDY_APP_STATUS_CHANGED
+
+  VISA_REQUESTED
+  VISA_STATUS_CHANGED
+
+  DOCUMENT_ADDED
+  DOCUMENT_UPDATED
+  DOCUMENT_DELETED
+}
+
+enum AuditTarget {
+  AUTH
+  USER
+  PROFILE
+  STUDY_APPLICATION
+  VISA_APPLICATION
+  DOCUMENT
+}
+
+enum Role {
+  ADMIN
+  STAFF
+  STUDENT
+  PARTNER 
+}
+
+enum StudentProfileStatus {
+  ONBOARDED
+  PROFILE_IN_PROGRESS
+  PROFILE_COMPLETED
+}
+
+enum StudyApplicationStatus {
+  REQUESTED
+  IN_PROGRESS
+  APPROVED
+  REJECTED
+}
+
+enum VisaApplicationStatus {
+  REQUESTED
+  IN_PROGRESS
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(STUDENT)
+  createdAt DateTime @default(now())
+
+  profile      StudentProfile?
+  applications StudyApplication[]
+  visaRequests VisaApplication[]
+  documents    Document[]
+
+  // 🔽 ADD THIS
+  auditLogs AuditLog[] @relation("UserAuditLogs")
+}
+
+model StudentProfile {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @unique
+  user        User      @relation(fields: [userId], references: [id])
+  firstName   String?
+  lastName    String?
+  dob         DateTime?
+  gender      String?
+  citizenship String?
+  passport    String?
+  marital     String?
+  phone       String?
+  address     String?
+  city        String?
+  province    String?
+  country     String?
+  zip         String?
+
+  status          StudentProfileStatus @default(ONBOARDED)
+  statusUpdatedAt DateTime             @default(now())
+
+  education  Education[]
+  testScores TestScore[]
+}
+
+model StudyApplication {
+  id         Int     @id @default(autoincrement())
+  userId     Int
+  user       User    @relation(fields: [userId], references: [id])
+  country    String
+  university String
+  program    String
+  intake     String
+  sop        String?
+
+  status    StudyApplicationStatus @default(REQUESTED)
+  createdAt DateTime               @default(now())
+
+  @@unique([userId, university, program])
+}
+
+model VisaApplication {
+  id         Int     @id @default(autoincrement())
+  userId     Int
+  user       User    @relation(fields: [userId], references: [id])
+  passportId String?
+  country    String
+  reason     String?
+
+  status    VisaApplicationStatus @default(REQUESTED)
+  createdAt DateTime              @default(now())
+}
+
+model Document {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id])
+  type       String // 🟧 added by staff
+  url        String? // 🟩 editable by either
+  uploadedAt DateTime @default(now())
+}
+
+model Education {
+  id          Int            @id @default(autoincrement())
+  profileId   Int
+  profile     StudentProfile @relation(fields: [profileId], references: [id])
+  degree      String
+  institution String
+  grade       String
+  passingYear Int
+}
+
+model TestScore {
+  id        Int            @id @default(autoincrement())
+  profileId Int
+  profile   StudentProfile @relation(fields: [profileId], references: [id])
+  type      String // e.g. IELTS, TOEFL
+  score     String
+  testDate  DateTime
+}
+
+model Country {
+  id           Int          @id @default(autoincrement())
+  name         String       @unique
+  universities University[]
+}
+
+model University {
+  id           Int       @id @default(autoincrement())
+  name         String
+  visaPolicy   String?
+  requirements String?
+  workPermit   String?
+  countryId    Int
+  country      Country   @relation(fields: [countryId], references: [id])
+  programs     Program[]
+}
+
+model Program {
+  id           Int        @id @default(autoincrement())
+  name         String
+  universityId Int
+  university   University @relation(fields: [universityId], references: [id])
+}
+
+model AuditLog {
+  id         Int         @id @default(autoincrement())
+  createdAt  DateTime    @default(now())
+  action     AuditAction
+  targetType AuditTarget
+  targetId   Int?
+  actorId    Int?
+  actorRole  Role?
+  ip         String?
+  userAgent  String?
+  meta       Json?
+
+  // 🔽 NAME THE RELATION & (optional) make deletes set null
+  actor User? @relation("UserAuditLogs", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId, createdAt])
+}
